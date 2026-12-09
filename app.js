@@ -2227,9 +2227,27 @@
       return '<option value="' + esc(c.id) + '" ' + sel + '>' + esc(c.name) + ' (' + esc(c.curr) + ')</option>';
     }).join('');
 
-    var estTotal = (mo.items || []).reduce(function (sum, it) {
-      return sum + Number(it.qty || 0) * Number(it.up || 0);
-    }, 0);
+    var draftItems = (mo.items || []).map(function (it) {
+      return {
+        mpn: it.mpn || '',
+        mfg: it.mfg || '',
+        dc: it.dc || '',
+        coo: it.coo || 'CN',
+        qty: Number(it.qty || 0),
+        up: Number(it.up || 0)
+      };
+    });
+
+    function getDraftCurr() {
+      var sel = document.querySelector('#f-mail-to-cpo select[name="curr"]');
+      return sel ? sel.value : mo.curr;
+    }
+
+    function calcDraftTotal() {
+      return draftItems.reduce(function (sum, it) {
+        return sum + Number(it.qty || 0) * Number(it.up || 0);
+      }, 0);
+    }
 
     var html = '<div class="detail-section"><div class="detail-section-head"><h3>来源邮件解析上下文</h3>' + badgeHtml(mo.status) + '</div>' +
       '<div class="kv-grid">' +
@@ -2244,27 +2262,110 @@
     }
 
     html += '<div class="form-card"><form id="f-mail-to-cpo">' +
-      '<div class="detail-section-head" style="margin-bottom:12px;"><h3>核对生成 CPO 主档</h3><span class="status-badge done">已自动预填</span></div>' +
+      '<div class="detail-section-head" style="margin-bottom:12px;"><h3>核对生成 CPO 主档</h3><span class="status-badge done">支持手动修正</span></div>' +
       '<div class="form-group"><label class="form-label">匹配客户（已审核生效） <span class="req">*</span></label>' +
         '<select class="form-control" name="customerId">' + customerOpts + '</select></div>' +
       '<div class="form-row-2">' +
         '<div class="form-group"><label class="form-label">客户 PO# <span class="req">*</span></label><input class="form-control mono" name="cusPO" required value="' + esc(mo.cusPO) + '" /></div>' +
-        '<div class="form-group"><label class="form-label">结算币种</label><select class="form-control" name="curr"><option value="USD" ' + (mo.curr === 'USD' ? 'selected' : '') + '>USD</option><option value="RMB" ' + (mo.curr === 'RMB' ? 'selected' : '') + '>RMB</option></select></div>' +
+        '<div class="form-group"><label class="form-label">结算币种</label><select class="form-control" name="curr" id="mail-curr-select"><option value="USD" ' + (mo.curr === 'USD' ? 'selected' : '') + '>USD</option><option value="RMB" ' + (mo.curr === 'RMB' ? 'selected' : '') + '>RMB</option></select></div>' +
       '</div>' +
-      '<div class="form-group"><label class="form-label">付款条件</label><select class="form-control" name="payTerm"><option value="NET 30" ' + (mo.payTerm === 'NET 30' ? 'selected' : '') + '>NET 30</option><option value="TT IN ADV" ' + (mo.payTerm === 'TT IN ADV' ? 'selected' : '') + '>TT IN ADV</option><option value="COD" ' + (mo.payTerm === 'COD' ? 'selected' : '') + '>COD</option></select></div>' +
+      '<div class="form-group" style="margin-bottom:0;"><label class="form-label">付款条件</label><select class="form-control" name="payTerm"><option value="NET 30" ' + (mo.payTerm === 'NET 30' ? 'selected' : '') + '>NET 30</option><option value="TT IN ADV" ' + (mo.payTerm === 'TT IN ADV' ? 'selected' : '') + '>TT IN ADV</option><option value="COD" ' + (mo.payTerm === 'COD' ? 'selected' : '') + '>COD</option></select></div>' +
       '</form></div>';
 
-    html += '<div class="detail-section" style="margin-top:12px;"><div class="detail-section-head"><h3>自动带入 CPO Item 明细 (' + mo.items.length + ' 项)</h3><strong class="mono">' + fmtMoney(estTotal, mo.curr) + '</strong></div>' +
-      mo.items.map(function (it) {
-        return '<div class="sub-row"><div style="display:flex;justify-content:space-between;margin-bottom:4px;"><strong class="mono">' + esc(it.mpn) + '</strong><strong class="mono">' + fmtMoney(it.qty * it.up, mo.curr) + '</strong></div>' +
-          '<div class="kv-grid"><div class="kv-cell"><span class="k">原厂 / DC / COO</span><span class="v">' + esc(it.mfg) + ' · ' + esc(it.dc) + ' · ' + esc(it.coo) + '</span></div>' +
-          '<div class="kv-cell"><span class="k">数量 × 单价</span><span class="v mono">' + it.qty + ' × ' + fmtMoney(it.up, mo.curr) + '</span></div></div></div>';
-      }).join('') + '</div>';
+    html += '<div class="detail-section" style="margin-top:12px;">' +
+      '<div class="detail-section-head">' +
+        '<div><h3>自动带入明细（可编辑修正 <span id="mail-items-count">' + draftItems.length + '</span> 项）</h3><span class="cell-sub">若解析有误，可直接改型号、数量、单价或增删行</span></div>' +
+        '<div style="display:flex;align-items:center;gap:8px;"><strong class="mono" id="mail-total-amt">' + fmtMoney(calcDraftTotal(), mo.curr) + '</strong><button type="button" class="btn btn-secondary btn-sm" id="d-mail-add-item">+ 补加明细</button></div>' +
+      '</div>' +
+      '<div id="mail-items-list"></div>' +
+    '</div>';
 
     var foot = '<button type="button" class="btn btn-secondary" id="d-mail-go-cus">去客商建档</button>' +
       '<button type="button" class="btn btn-primary" style="flex:1;" id="d-mail-confirm">确认生成 CPO 并回写邮件中心</button>';
 
     showDrawerShell('邮件需求转 CPO', mo.id + ' · ' + mo.receivedAt, html, foot, null);
+
+    function refreshTotalsInPlace() {
+      var curr = getDraftCurr();
+      var totalEl = document.getElementById('mail-total-amt');
+      if (totalEl) totalEl.textContent = fmtMoney(calcDraftTotal(), curr);
+      draftItems.forEach(function (it, idx) {
+        var subEl = document.querySelector('[data-row-sub="' + idx + '"]');
+        if (subEl) subEl.textContent = fmtMoney(Number(it.qty || 0) * Number(it.up || 0), curr);
+      });
+    }
+
+    function renderMailItemsEditor() {
+      var listEl = document.getElementById('mail-items-list');
+      var countEl = document.getElementById('mail-items-count');
+      if (!listEl) return;
+      var curr = getDraftCurr();
+      if (countEl) countEl.textContent = draftItems.length;
+
+      if (draftItems.length === 0) {
+        listEl.innerHTML = '<p class="cell-warn">明细为空，请点击右上角「+ 补加明细」添加至少 1 条物料。</p>';
+        refreshTotalsInPlace();
+        return;
+      }
+
+      listEl.innerHTML = draftItems.map(function (it, idx) {
+        return '<div class="edit-item-card" data-edit-idx="' + idx + '">' +
+          '<div class="edit-item-head">' +
+            '<strong>明细 #' + (idx + 1) + '</strong>' +
+            '<div class="edit-item-actions">' +
+              '<strong class="mono" data-row-sub="' + idx + '">' + fmtMoney(Number(it.qty || 0) * Number(it.up || 0), curr) + '</strong>' +
+              '<button type="button" class="btn-text-danger" data-del-item="' + idx + '">删除</button>' +
+            '</div>' +
+          '</div>' +
+          '<div class="form-row-3" style="margin-bottom:8px;">' +
+            '<div class="form-group" style="margin-bottom:0;grid-column:span 2;"><label class="form-label">原厂型号 (MPN) <span class="req">*</span></label><input class="form-control sm mono" data-field="mpn" data-idx="' + idx + '" value="' + esc(it.mpn) + '" placeholder="必填型号" /></div>' +
+            '<div class="form-group" style="margin-bottom:0;"><label class="form-label">原厂 (MFG)</label><input class="form-control sm" data-field="mfg" data-idx="' + idx + '" value="' + esc(it.mfg) + '" /></div>' +
+          '</div>' +
+          '<div class="form-row-2" style="margin-bottom:8px;">' +
+            '<div class="form-group" style="margin-bottom:0;"><label class="form-label">数量 (Qty) <span class="req">*</span></label><input class="form-control sm mono" type="number" min="1" data-field="qty" data-idx="' + idx + '" value="' + esc(it.qty) + '" /></div>' +
+            '<div class="form-group" style="margin-bottom:0;"><label class="form-label">客户单价 (UP) <span class="req">*</span></label><input class="form-control sm mono" type="number" step="0.01" min="0" data-field="up" data-idx="' + idx + '" value="' + esc(it.up) + '" /></div>' +
+          '</div>' +
+          '<div class="form-row-2">' +
+            '<div class="form-group" style="margin-bottom:0;"><label class="form-label">批次 (DC)</label><input class="form-control sm mono" data-field="dc" data-idx="' + idx + '" value="' + esc(it.dc) + '" /></div>' +
+            '<div class="form-group" style="margin-bottom:0;"><label class="form-label">原产地 (COO)</label><input class="form-control sm" data-field="coo" data-idx="' + idx + '" value="' + esc(it.coo) + '" /></div>' +
+          '</div>' +
+        '</div>';
+      }).join('');
+
+      listEl.querySelectorAll('[data-field]').forEach(function (inp) {
+        inp.addEventListener('input', function () {
+          var idx = Number(inp.getAttribute('data-idx'));
+          var field = inp.getAttribute('data-field');
+          if (!draftItems[idx]) return;
+          if (field === 'qty' || field === 'up') {
+            draftItems[idx][field] = Number(inp.value || 0);
+            refreshTotalsInPlace();
+          } else {
+            draftItems[idx][field] = inp.value;
+          }
+        });
+      });
+
+      listEl.querySelectorAll('[data-del-item]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var idx = Number(btn.getAttribute('data-del-item'));
+          draftItems.splice(idx, 1);
+          renderMailItemsEditor();
+        });
+      });
+
+      refreshTotalsInPlace();
+    }
+
+    renderMailItemsEditor();
+
+    document.getElementById('mail-curr-select').onchange = refreshTotalsInPlace;
+    document.getElementById('d-mail-add-item').onclick = function () {
+      draftItems.push({ mpn: '', mfg: 'ST', dc: '2636+', coo: 'CN', qty: 100, up: 1.0 });
+      renderMailItemsEditor();
+      var newInputs = document.querySelectorAll('#mail-items-list [data-field="mpn"]');
+      if (newInputs.length > 0) newInputs[newInputs.length - 1].focus();
+    };
 
     document.getElementById('d-mail-go-cus').onclick = function () {
       closeDrawer();
@@ -2284,14 +2385,36 @@
       var cus = s.customers.find(function (c) { return c.id === fd.get('customerId'); });
       if (!cus) return toast('请选择有效的已审核客户');
 
+      var cusPOVal = (fd.get('cusPO') || '').trim();
+      if (!cusPOVal) return toast('请填写客户 PO#');
+
+      if (draftItems.length === 0) return toast('请至少保留或补加 1 条 CPO 明细');
+      for (var i = 0; i < draftItems.length; i++) {
+        var row = draftItems[i];
+        if (!row.mpn || !row.mpn.trim()) {
+          toast('第 ' + (i + 1) + ' 条明细的型号 (MPN) 不能为空');
+          var targetMpn = document.querySelector('#mail-items-list [data-idx="' + i + '"][data-field="mpn"]');
+          if (targetMpn) targetMpn.focus();
+          return;
+        }
+        if (!(Number(row.qty) > 0)) {
+          toast('第 ' + (i + 1) + ' 条明细的数量必须大于 0');
+          return;
+        }
+        if (Number(row.up) < 0 || isNaN(Number(row.up))) {
+          toast('第 ' + (i + 1) + ' 条明细的单价不能为负数');
+          return;
+        }
+      }
+
       var newCpoId = String(131000000027 + s.cpos.length + 1);
-      var newItems = mo.items.map(function (it, idx) {
+      var newItems = draftItems.map(function (it, idx) {
         return {
           id: 'CI-' + Date.now() + '-' + idx,
-          mpn: it.mpn,
-          mfg: it.mfg,
-          dc: it.dc,
-          coo: it.coo,
+          mpn: it.mpn.trim(),
+          mfg: (it.mfg || '').trim() || '—',
+          dc: (it.dc || '').trim() || '—',
+          coo: (it.coo || '').trim() || 'CN',
           qty: Number(it.qty),
           up: Number(it.up),
           assignedQty: 0,
@@ -2303,7 +2426,7 @@
         id: newCpoId,
         customerId: cus.id,
         customerName: cus.name,
-        cusPO: (fd.get('cusPO') || '').trim() || mo.cusPO,
+        cusPO: cusPOVal,
         curr: fd.get('curr'),
         payTerm: fd.get('payTerm'),
         owner: 'H-ACAN',
@@ -2332,6 +2455,12 @@
         records: []
       });
 
+      mo.cusPO = newCpo.cusPO;
+      mo.curr = newCpo.curr;
+      mo.payTerm = newCpo.payTerm;
+      mo.items = newItems.map(function (it) {
+        return { mpn: it.mpn, mfg: it.mfg, dc: it.dc, coo: it.coo, qty: it.qty, up: it.up };
+      });
       mo.status = 'Converted';
       mo.convertedCpoId = newCpoId;
       mo.syncedAt = todayStr();
@@ -2339,7 +2468,7 @@
       Store.markStep('mail_convert');
       Store.markStep('cpo1');
       Store.markStep('cpo2');
-      toast('已生成 CPO ' + newCpoId + ' 并回写邮件中心状态！');
+      toast('已按修正后明细生成 CPO ' + newCpoId + ' 并回写邮件中心！');
       ui.tab = 'orders';
       ui.sub.orders = 'cpo';
       renderApp();
