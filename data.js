@@ -5,6 +5,13 @@
 
   var CHECKLIST_GROUPS = [
     {
+      id: 'g0',
+      title: '〇、邮件中心联动（1 项）',
+      steps: [
+        { key: 'mail_convert', label: '1. 邮件下单需求转 CPO', tab: 'orders', sub: 'mail' }
+      ]
+    },
+    {
       id: 'g1',
       title: '一、客户管理（4 步）',
       steps: [
@@ -75,7 +82,7 @@
   var COMPARE_NOTES = {
     workbench: '<strong>改造对照：</strong>旧版工作台将 5 个角色 31 张迷你表格平铺堆叠；新版采用极简白灰扁平布局，按角色聚合当前最紧急待办，点击任意行在右侧单层抽屉直达处理。',
     partners: '<strong>改造对照：</strong>旧版客户 56 列、供应商 45 列且建档与联系人/银行卡割裂；新版收敛为 6 列自适应桌面表格（移动端自动转卡片），抽屉内自带「准入完整度检查」。',
-    orders: '<strong>改造对照：</strong>旧版 CPO 列表缺「+ CPO」按钮、VPO 达 62 列且含重复列名；新版顶栏直出主新建按钮，右侧抽屉通过步进条与唯一主按钮清晰引导流转。',
+    orders: '<strong>改造对照：</strong>旧版 CPO 列表缺「+ CPO」按钮、VPO 达 62 列且含重复列名；新版顶栏直出主新建按钮，并支持直接承接「邮件中心」下单需求一键转 CPO 与防重复建单。',
     warehouse: '<strong>改造对照：</strong>旧版仓储拆为 9 个菜单且 49~51 列横滚；新版收敛为「QC 入库质检」与「打包与出库」，销售可在抽屉内直接预览装箱参数与图片后确认通过。',
     finance: '<strong>改造对照：</strong>旧版 FinExCredit 底部堆叠 8 张表且四重滚动打架；新版按「应收/应付」双通道拆分独立金额列，供应商收款账户与发票上传一屏直显。'
   };
@@ -384,6 +391,31 @@
           status: 'AwaitPrepay', // AwaitPrepay -> Prepaid -> Paid -> Closed
           records: []
         }
+      ],
+
+      // 邮件中心下单需求联动池
+      mailOrders: [
+        {
+          id: 'MAIL-20261209-01',
+          subject: '[PO 下单] Re: Quotation for STM32F407VGT6 & TPS54302DDCR - Urgent',
+          senderName: 'Evelyn Tan',
+          senderEmail: 'evelyn@apexmicro.sg',
+          receivedAt: '2026-12-09 10:42',
+          customerName: 'Apex Microelectronics Ltd.',
+          matchedCustomerId: 'CUS-1001',
+          cusPO: 'APX-PO-20261209-M01',
+          curr: 'USD',
+          payTerm: 'NET 30',
+          attachment: 'APX-PO-20261209-M01.pdf',
+          summary: '客户邮件确认接受报价并附正式 PO 附件，要求本周安排出货，原装正品 DC 2636+。',
+          items: [
+            { mpn: 'STM32F407VGT6', mfg: 'ST', dc: '2636+', coo: 'CN', qty: 800, up: 4.15 },
+            { mpn: 'TPS54302DDCR', mfg: 'TI', dc: '2634+', coo: 'PH', qty: 1500, up: 0.82 }
+          ],
+          status: 'PendingConvert', // PendingConvert -> Converted
+          convertedCpoId: '',
+          syncedAt: ''
+        }
       ]
     };
   }
@@ -398,6 +430,9 @@
           this.state = JSON.parse(raw);
           if (!this.state || !this.state.customers) {
             this.state = createSeedState();
+          } else if (!this.state.mailOrders) {
+            this.state.mailOrders = createSeedState().mailOrders;
+            this.save();
           }
         } else {
           this.state = createSeedState();

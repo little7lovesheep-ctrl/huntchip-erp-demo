@@ -76,7 +76,9 @@
       AwaitRec: ['待收款核销', 'pending'],
       Paid: ['已付款·待发票', 'neutral'],
       Settled: ['✓ 已结清', 'done'],
-      Closed: ['✓ 已闭环关闭', 'done']
+      Closed: ['✓ 已闭环关闭', 'done'],
+      PendingConvert: ['邮件待转 CPO', 'pending'],
+      Converted: ['✓ 已转 CPO·已回写', 'done']
     };
     var item = map[status] || [status, 'neutral'];
     return '<span class="status-badge ' + item[1] + '">' + esc(item[0]) + '</span>';
@@ -110,6 +112,24 @@
   function getTodos() {
     var s = Store.state;
     var todos = [];
+
+    (s.mailOrders || []).forEach(function (mo) {
+      if (mo.status === 'PendingConvert') {
+        var estTotal = (mo.items || []).reduce(function (sum, it) {
+          return sum + Number(it.qty || 0) * Number(it.up || 0);
+        }, 0);
+        todos.push({
+          role: 'sales',
+          priority: '邮件下单',
+          tag: '邮件中心需求',
+          id: mo.id,
+          title: mo.customerName + ' (' + mo.items.length + ' 项物料)',
+          desc: 'PO# ' + mo.cusPO + ' · 预计 ' + fmtMoney(estTotal, mo.curr) + ' · 待核对转入 CPO',
+          actionLabel: '核对转 CPO',
+          mailOrderId: mo.id
+        });
+      }
+    });
 
     s.customers.forEach(function (c) {
       if (c.status === 'Draft' || c.status === 'AwaitApv') {
@@ -289,7 +309,8 @@
       workbench: todos.length,
       partners: s.customers.filter(function (c) { return c.status !== 'Active'; }).length +
         s.vendors.filter(function (v) { return v.status !== 'Active' || v.contacts.length === 0 || v.accounts.length === 0; }).length,
-      orders: s.pendingDemands.length +
+      orders: (s.mailOrders || []).filter(function (m) { return m.status === 'PendingConvert'; }).length +
+        s.pendingDemands.length +
         s.cpos.filter(function (c) { return c.status === 'Open' || !c.assignedToSales; }).length +
         s.vpos.filter(function (v) { return v.status !== 'Escalated'; }).length,
       warehouse: s.qcInbounds.filter(function (q) { return q.status === 'PendingQC'; }).length +
@@ -339,6 +360,7 @@
         { key: 'vendors', label: '供应商管理', count: s.vendors.length }
       ],
       orders: [
+        { key: 'mail', label: '邮件下单需求', count: (s.mailOrders || []).filter(function (m) { return m.status === 'PendingConvert'; }).length },
         { key: 'cpo', label: 'CPO 客户订单', count: s.cpos.length },
         { key: 'vpo', label: 'VPO 采购订单', count: s.vpos.length + s.pendingDemands.length }
       ],
@@ -387,9 +409,9 @@
         ? '<button type="button" class="btn btn-primary btn-sm" id="cta-new-cus">+ 新建客户</button>'
         : '<button type="button" class="btn btn-primary btn-sm" id="cta-new-ven">+ 新建供应商</button>';
     } else if (ui.tab === 'orders') {
-      ctaHtml = ui.sub.orders === 'cpo'
-        ? '<button type="button" class="btn btn-primary btn-sm" id="cta-new-cpo">+ 新建 CPO</button>'
-        : '<button type="button" class="btn btn-primary btn-sm" id="cta-new-vpo">+ 新建 VPO</button>';
+      ctaHtml = ui.sub.orders === 'vpo'
+        ? '<button type="button" class="btn btn-primary btn-sm" id="cta-new-vpo">+ 新建 VPO</button>'
+        : '<button type="button" class="btn btn-primary btn-sm" id="cta-new-cpo">+ 新建 CPO</button>';
     }
     ctaEl.innerHTML = ctaHtml;
 
@@ -510,7 +532,8 @@
       row.addEventListener('click', function () {
         var t = filtered[Number(row.getAttribute('data-todo-idx'))];
         if (!t) return;
-        if (t.detailType) openDetailDrawer(t.detailType, t.detailId);
+        if (t.mailOrderId) openMailOrderConvertDrawer(t.mailOrderId);
+        else if (t.detailType) openDetailDrawer(t.detailType, t.detailId);
         else if (t.jumpTab) {
           ui.tab = t.jumpTab;
           if (t.jumpSub) ui.sub[t.jumpTab] = t.jumpSub;
@@ -650,14 +673,74 @@
     bindListInteractions(container);
   }
 
-  /* ==================== 3. 订单中心（CPO + VPO） ==================== */
+  /* ==================== 3. 订单中心（邮件下单需求 + CPO + VPO） ==================== */
   function renderOrders(container) {
     var s = Store.state;
     var sub = ui.sub.orders;
     var q = ui.searchQuery.trim().toLowerCase();
     var html = '<div class="content-container">';
 
-    if (sub === 'cpo') {
+    if (sub === 'mail') {
+      var mList = (s.mailOrders || []).filter(function (m) {
+        var mpnStr = (m.items || []).map(function (i) { return i.mpn; }).join(' ').toLowerCase();
+        return !q || m.id.toLowerCase().indexOf(q) !== -1 || m.customerName.toLowerCase().indexOf(q) !== -1 ||
+          m.cusPO.toLowerCase().indexOf(q) !== -1 || mpnStr.indexOf(q) !== -1;
+      });
+
+      html += '<div class="panel-box"><div class="panel-head"><h2>邮件中心下单需求队列（支持外链带参直达 & 防重复转单）</h2><span>共 ' + mList.length + ' 条需求</span></div>';
+      if (mList.length === 0) {
+        html += '<div class="empty-box">暂无匹配的邮件下单需求。</div>';
+      } else {
+        html += '<div class="desktop-table-wrap"><table class="flat-table"><thead><tr>' +
+          '<th style="width:15%;">邮件编号 / 时间</th>' +
+          '<th style="width:21%;">邮件主题 / 发件人</th>' +
+          '<th style="width:19%;">匹配客户 / PO#</th>' +
+          '<th style="width:14%;">料号与预估总额</th>' +
+          '<th style="width:14%;">同步状态</th>' +
+          '<th class="th-right" style="width:17%;">操作</th>' +
+        '</tr></thead><tbody>' +
+        mList.map(function (mo) {
+          var estTotal = (mo.items || []).reduce(function (sum, it) { return sum + Number(it.qty || 0) * Number(it.up || 0); }, 0);
+          var firstMpn = mo.items && mo.items[0] ? mo.items[0].mpn + (mo.items.length > 1 ? ' 等' + mo.items.length + '项' : '') : '—';
+          var actionBtns = mo.status === 'PendingConvert'
+            ? '<button type="button" class="btn btn-secondary btn-sm" data-act="copy-mail-link" data-id="' + esc(mo.id) + '">外链</button>' +
+              '<button type="button" class="btn btn-primary btn-sm" data-act="mail-convert" data-id="' + esc(mo.id) + '">核对转 CPO</button>'
+            : '<button type="button" class="btn btn-secondary btn-sm" data-act="open-mail-cpo" data-id="' + esc(mo.convertedCpoId) + '">查看 CPO</button>';
+          var syncNote = mo.status === 'Converted'
+            ? '<span class="cell-sub mono">CPO ' + esc(mo.convertedCpoId) + '</span>'
+            : '<span class="cell-sub">附件 ' + esc(mo.attachment || '无') + '</span>';
+
+          return '<tr class="row-clickable" data-act-row="' + (mo.status === 'PendingConvert' ? 'mail-convert' : 'open-mail-cpo') + '" data-id="' + esc(mo.status === 'PendingConvert' ? mo.id : mo.convertedCpoId) + '">' +
+            '<td><span class="cell-primary mono">' + esc(mo.id) + '</span><span class="cell-sub mono">' + esc(mo.receivedAt) + '</span></td>' +
+            '<td><span class="cell-primary">' + esc(mo.subject) + '</span><span class="cell-sub">' + esc(mo.senderName) + ' &lt;' + esc(mo.senderEmail) + '&gt;</span></td>' +
+            '<td><span class="cell-primary">' + esc(mo.customerName) + '</span><span class="cell-sub mono">PO# ' + esc(mo.cusPO) + '</span></td>' +
+            '<td><span class="cell-primary mono">' + esc(firstMpn) + '</span><span class="cell-sub mono">' + fmtMoney(estTotal, mo.curr) + '</span></td>' +
+            '<td>' + badgeHtml(mo.status) + syncNote + '</td>' +
+            '<td class="td-right"><div class="cell-actions">' + actionBtns + '</div></td>' +
+          '</tr>';
+        }).join('') +
+        '</tbody></table></div>';
+
+        html += '<div class="mobile-card-list" style="padding:10px;">' +
+          mList.map(function (mo) {
+            var estTotal = (mo.items || []).reduce(function (sum, it) { return sum + Number(it.qty || 0) * Number(it.up || 0); }, 0);
+            var actionBtns = mo.status === 'PendingConvert'
+              ? '<button type="button" class="btn btn-secondary btn-sm" data-act="copy-mail-link" data-id="' + esc(mo.id) + '">外链</button>' +
+                '<button type="button" class="btn btn-primary btn-sm" data-act="mail-convert" data-id="' + esc(mo.id) + '">核对转 CPO</button>'
+              : '<button type="button" class="btn btn-secondary btn-sm" data-act="open-mail-cpo" data-id="' + esc(mo.convertedCpoId) + '">查看 CPO ' + esc(mo.convertedCpoId) + '</button>';
+            return '<div class="m-card" data-act-row="' + (mo.status === 'PendingConvert' ? 'mail-convert' : 'open-mail-cpo') + '" data-id="' + esc(mo.status === 'PendingConvert' ? mo.id : mo.convertedCpoId) + '">' +
+              '<div class="m-card-top"><div><span class="cell-sub mono">' + esc(mo.id) + ' · ' + esc(mo.receivedAt) + '</span><span class="cell-primary">' + esc(mo.customerName) + '</span></div>' + badgeHtml(mo.status) + '</div>' +
+              '<div class="m-card-grid">' +
+                '<div><span class="cell-sub">客户 PO#</span><span class="cell-primary mono">' + esc(mo.cusPO) + '</span></div>' +
+                '<div><span class="cell-sub">解析金额 (' + mo.items.length + ' 项)</span><span class="cell-primary mono">' + fmtMoney(estTotal, mo.curr) + '</span></div>' +
+              '</div>' +
+              '<div class="m-card-foot"><span class="cell-sub">' + esc(mo.senderEmail) + '</span><div style="display:flex;gap:6px;">' + actionBtns + '</div></div>' +
+            '</div>';
+          }).join('') +
+        '</div>';
+      }
+      html += '</div>';
+    } else if (sub === 'cpo') {
       var list = s.cpos.filter(function (c) {
         var mpnStr = c.items.map(function (i) { return i.mpn; }).join(' ').toLowerCase();
         return !q || c.id.toLowerCase().indexOf(q) !== -1 || c.customerName.toLowerCase().indexOf(q) !== -1 || mpnStr.indexOf(q) !== -1;
@@ -1031,12 +1114,25 @@
       });
     });
 
+    container.querySelectorAll('[data-act-row]').forEach(function (row) {
+      row.addEventListener('click', function (e) {
+        if (e.target.closest('button')) return;
+        var act = row.getAttribute('data-act-row');
+        var id = row.getAttribute('data-id');
+        if (act === 'mail-convert') openMailOrderConvertDrawer(id);
+        else if (act === 'open-mail-cpo') openDetailDrawer('cpo', id);
+      });
+    });
+
     container.querySelectorAll('[data-act]').forEach(function (btn) {
       btn.addEventListener('click', function (e) {
         e.stopPropagation();
         var act = btn.getAttribute('data-act');
         var id = btn.getAttribute('data-id');
-        if (act === 'submit-cus') submitCustomer(id);
+        if (act === 'mail-convert') openMailOrderConvertDrawer(id);
+        else if (act === 'open-mail-cpo') openDetailDrawer('cpo', id);
+        else if (act === 'copy-mail-link') copyMailOrderLink(id);
+        else if (act === 'submit-cus') submitCustomer(id);
         else if (act === 'approve-cus') approveCustomer(id);
         else if (act === 'open-cus') openDetailDrawer('customer', id);
         else if (act === 'add-cus-contact') openAddCustomerContactForm(id, null);
@@ -1208,6 +1304,7 @@
           '<div class="kv-cell"><span class="k">客户 PO#</span><span class="v mono">' + esc(cpo.cusPO) + '</span></div>' +
           '<div class="kv-cell"><span class="k">订单总额</span><span class="v mono">' + fmtMoney(calcCpoTotal(cpo), cpo.curr) + '</span></div>' +
           '<div class="kv-cell"><span class="k">销售归属</span><span class="v">' + (cpo.assignedToSales ? esc(cpo.salesAssignee) + ' (已分配)' : '未分配销售') + '</span></div>' +
+          (cpo.sourceMailId ? '<div class="kv-cell full"><span class="k">关联邮件中心需求</span><span class="v mono">' + esc(cpo.sourceMailId) + '（已双向同步状态）</span></div>' : '') +
         '</div></div>';
       cHtml += '<div class="detail-section"><div class="detail-section-head"><h3>CPO Item 明细 (' + cpo.items.length + ')</h3><button type="button" class="btn btn-secondary btn-sm" id="d-add-cpo-it">+ 添加 Item</button></div>' +
         (cpo.items.length === 0 ? '<p class="cell-sub">暂无明细，请点击右上角添加料号</p>' :
@@ -2095,6 +2192,213 @@
     };
   }
 
+  /* ==================== 邮件中心下单需求串联 ==================== */
+  function copyMailOrderLink(mailId) {
+    var base = global.location.href.split('?')[0];
+    var url = base + '?action=mail_order&mailId=' + encodeURIComponent(mailId);
+    if (global.navigator && global.navigator.clipboard && global.navigator.clipboard.writeText) {
+      global.navigator.clipboard.writeText(url).then(function () {
+        toast('已复制外部带参跳转链接：?action=mail_order&mailId=' + mailId);
+      }, function () {
+        toast('带参跳转地址：?action=mail_order&mailId=' + mailId);
+      });
+    } else {
+      toast('带参跳转地址：?action=mail_order&mailId=' + mailId);
+    }
+  }
+
+  function openMailOrderConvertDrawer(mailId) {
+    var s = Store.state;
+    var mo = (s.mailOrders || []).find(function (m) { return m.id === mailId; });
+    if (!mo) return toast('未找到对应的邮件下单需求：' + mailId);
+
+    if (mo.status === 'Converted' && mo.convertedCpoId) {
+      toast('该邮件已转 CPO ' + mo.convertedCpoId + '，已防重复拦截');
+      openDetailDrawer('cpo', mo.convertedCpoId);
+      return;
+    }
+
+    var activeCustomers = s.customers.filter(function (c) { return c.status === 'Active'; });
+    var matched = activeCustomers.find(function (c) {
+      return c.id === mo.matchedCustomerId || c.name.toLowerCase() === mo.customerName.toLowerCase();
+    });
+    var customerOpts = activeCustomers.map(function (c) {
+      var sel = matched && matched.id === c.id ? 'selected' : '';
+      return '<option value="' + esc(c.id) + '" ' + sel + '>' + esc(c.name) + ' (' + esc(c.curr) + ')</option>';
+    }).join('');
+
+    var estTotal = (mo.items || []).reduce(function (sum, it) {
+      return sum + Number(it.qty || 0) * Number(it.up || 0);
+    }, 0);
+
+    var html = '<div class="detail-section"><div class="detail-section-head"><h3>来源邮件解析上下文</h3>' + badgeHtml(mo.status) + '</div>' +
+      '<div class="kv-grid">' +
+        '<div class="kv-cell full"><span class="k">邮件主题</span><span class="v">' + esc(mo.subject) + '</span></div>' +
+        '<div class="kv-cell"><span class="k">发件人</span><span class="v">' + esc(mo.senderName) + ' (' + esc(mo.senderEmail) + ')</span></div>' +
+        '<div class="kv-cell"><span class="k">原邮件附件</span><span class="v mono">' + esc(mo.attachment || '无附件') + '</span></div>' +
+        '<div class="kv-cell full"><span class="k">邮件中心需求摘要</span><span class="v">' + esc(mo.summary) + '</span></div>' +
+      '</div></div>';
+
+    if (!matched) {
+      html += '<div class="form-note" style="border-color:var(--danger-border);background:var(--danger-bg);color:var(--danger-text);">未匹配到已审核客户「' + esc(mo.customerName) + '」，可选择现有已生效客户或先去客商管理新建并审核客户。</div>';
+    }
+
+    html += '<div class="form-card"><form id="f-mail-to-cpo">' +
+      '<div class="detail-section-head" style="margin-bottom:12px;"><h3>核对生成 CPO 主档</h3><span class="status-badge done">已自动预填</span></div>' +
+      '<div class="form-group"><label class="form-label">匹配客户（已审核生效） <span class="req">*</span></label>' +
+        '<select class="form-control" name="customerId">' + customerOpts + '</select></div>' +
+      '<div class="form-row-2">' +
+        '<div class="form-group"><label class="form-label">客户 PO# <span class="req">*</span></label><input class="form-control mono" name="cusPO" required value="' + esc(mo.cusPO) + '" /></div>' +
+        '<div class="form-group"><label class="form-label">结算币种</label><select class="form-control" name="curr"><option value="USD" ' + (mo.curr === 'USD' ? 'selected' : '') + '>USD</option><option value="RMB" ' + (mo.curr === 'RMB' ? 'selected' : '') + '>RMB</option></select></div>' +
+      '</div>' +
+      '<div class="form-group"><label class="form-label">付款条件</label><select class="form-control" name="payTerm"><option value="NET 30" ' + (mo.payTerm === 'NET 30' ? 'selected' : '') + '>NET 30</option><option value="TT IN ADV" ' + (mo.payTerm === 'TT IN ADV' ? 'selected' : '') + '>TT IN ADV</option><option value="COD" ' + (mo.payTerm === 'COD' ? 'selected' : '') + '>COD</option></select></div>' +
+      '</form></div>';
+
+    html += '<div class="detail-section" style="margin-top:12px;"><div class="detail-section-head"><h3>自动带入 CPO Item 明细 (' + mo.items.length + ' 项)</h3><strong class="mono">' + fmtMoney(estTotal, mo.curr) + '</strong></div>' +
+      mo.items.map(function (it) {
+        return '<div class="sub-row"><div style="display:flex;justify-content:space-between;margin-bottom:4px;"><strong class="mono">' + esc(it.mpn) + '</strong><strong class="mono">' + fmtMoney(it.qty * it.up, mo.curr) + '</strong></div>' +
+          '<div class="kv-grid"><div class="kv-cell"><span class="k">原厂 / DC / COO</span><span class="v">' + esc(it.mfg) + ' · ' + esc(it.dc) + ' · ' + esc(it.coo) + '</span></div>' +
+          '<div class="kv-cell"><span class="k">数量 × 单价</span><span class="v mono">' + it.qty + ' × ' + fmtMoney(it.up, mo.curr) + '</span></div></div></div>';
+      }).join('') + '</div>';
+
+    var foot = '<button type="button" class="btn btn-secondary" id="d-mail-go-cus">去客商建档</button>' +
+      '<button type="button" class="btn btn-primary" style="flex:1;" id="d-mail-confirm">确认生成 CPO 并回写邮件中心</button>';
+
+    showDrawerShell('邮件需求转 CPO', mo.id + ' · ' + mo.receivedAt, html, foot, null);
+
+    document.getElementById('d-mail-go-cus').onclick = function () {
+      closeDrawer();
+      ui.tab = 'partners';
+      ui.sub.partners = 'customers';
+      renderApp();
+    };
+
+    document.getElementById('d-mail-confirm').onclick = function () {
+      if (mo.status === 'Converted' && mo.convertedCpoId) {
+        toast('该邮件已转 CPO ' + mo.convertedCpoId + '，不可重复下单');
+        openDetailDrawer('cpo', mo.convertedCpoId);
+        return;
+      }
+      var formEl = document.getElementById('f-mail-to-cpo');
+      var fd = new FormData(formEl);
+      var cus = s.customers.find(function (c) { return c.id === fd.get('customerId'); });
+      if (!cus) return toast('请选择有效的已审核客户');
+
+      var newCpoId = String(131000000027 + s.cpos.length + 1);
+      var newItems = mo.items.map(function (it, idx) {
+        return {
+          id: 'CI-' + Date.now() + '-' + idx,
+          mpn: it.mpn,
+          mfg: it.mfg,
+          dc: it.dc,
+          coo: it.coo,
+          qty: Number(it.qty),
+          up: Number(it.up),
+          assignedQty: 0,
+          shippedQty: 0
+        };
+      });
+
+      var newCpo = {
+        id: newCpoId,
+        customerId: cus.id,
+        customerName: cus.name,
+        cusPO: (fd.get('cusPO') || '').trim() || mo.cusPO,
+        curr: fd.get('curr'),
+        payTerm: fd.get('payTerm'),
+        owner: 'H-ACAN',
+        salesAssignee: '',
+        status: 'Open',
+        assignedToSales: false,
+        shippedQtyTotal: 0,
+        createdAt: todayStr(),
+        sourceMailId: mo.id,
+        items: newItems
+      };
+
+      s.cpos.unshift(newCpo);
+      s.finInList.unshift({
+        id: 'FIN-IN-' + (301 + s.finInList.length),
+        cpoId: newCpoId,
+        customerId: cus.id,
+        customerName: cus.name,
+        curr: newCpo.curr,
+        totalAmt: calcCpoTotal(newCpo),
+        prepayAmt: 0,
+        receivedAmt: 0,
+        invoiceNo: '',
+        invoiceAmt: 0,
+        status: 'AwaitRec',
+        records: []
+      });
+
+      mo.status = 'Converted';
+      mo.convertedCpoId = newCpoId;
+      mo.syncedAt = todayStr();
+
+      Store.markStep('mail_convert');
+      Store.markStep('cpo1');
+      Store.markStep('cpo2');
+      toast('已生成 CPO ' + newCpoId + ' 并回写邮件中心状态！');
+      ui.tab = 'orders';
+      ui.sub.orders = 'cpo';
+      renderApp();
+      openDetailDrawer('cpo', newCpoId);
+    };
+  }
+
+  function handleUrlBootstrap() {
+    if (!global.URLSearchParams || !global.location || !global.location.search) return;
+    var params = new global.URLSearchParams(global.location.search);
+    var action = params.get('action');
+    if (action !== 'mail_order') return;
+
+    var mailId = params.get('mailId') || 'MAIL-20261209-01';
+    var s = Store.state;
+    var existing = (s.mailOrders || []).find(function (m) { return m.id === mailId; });
+
+    if (!existing && (params.get('customer') || params.get('mpn'))) {
+      var cusName = params.get('customer') || 'Apex Microelectronics Ltd.';
+      var matchedCus = s.customers.find(function (c) {
+        return c.name.toLowerCase() === cusName.toLowerCase() || c.id === params.get('customerId');
+      });
+      existing = {
+        id: mailId,
+        subject: params.get('subject') || '[邮件中心转单] ' + cusName,
+        senderName: params.get('senderName') || '客户联系人',
+        senderEmail: params.get('senderEmail') || 'buyer@customer.com',
+        receivedAt: todayStr() + ' 11:30',
+        customerName: cusName,
+        matchedCustomerId: matchedCus ? matchedCus.id : '',
+        cusPO: params.get('cusPO') || 'PO-MAIL-' + Math.floor(1000 + Math.random() * 8999),
+        curr: params.get('curr') || 'USD',
+        payTerm: params.get('payTerm') || 'NET 30',
+        attachment: params.get('attachment') || 'PO_Attachment.pdf',
+        summary: '由邮件中心通过外部带参链接自动传入的客户下单需求。',
+        items: [{
+          mpn: params.get('mpn') || 'STM32F407VGT6',
+          mfg: params.get('mfg') || 'ST',
+          dc: params.get('dc') || '2636+',
+          coo: params.get('coo') || 'CN',
+          qty: Number(params.get('qty') || 500),
+          up: Number(params.get('up') || 4.0)
+        }],
+        status: 'PendingConvert',
+        convertedCpoId: '',
+        syncedAt: ''
+      };
+      s.mailOrders.unshift(existing);
+      Store.save();
+    }
+
+    ui.tab = 'orders';
+    ui.sub.orders = 'mail';
+    renderApp();
+    if (existing) {
+      openMailOrderConvertDrawer(existing.id);
+    }
+  }
+
   /* ==================== 全局渲染与初始化 ==================== */
   function renderApp() {
     document.querySelectorAll('.nav-item, .m-tab').forEach(function (el) {
@@ -2159,5 +2463,6 @@
     Store.load();
     bindGlobalEvents();
     renderApp();
+    handleUrlBootstrap();
   });
 })(window);
