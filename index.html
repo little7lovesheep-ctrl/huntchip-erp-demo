@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Huntchip ERP · 极简聚焦工作台</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="erp-layout" id="erp-layout">
+    <!-- 桌面端左侧固定扁平导航栏（<960px 自动隐藏，切换为底部 Tab） -->
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-brand">
+        <div class="brand-mark">HC</div>
+        <div>
+          <div class="brand-name">Huntchip ERP</div>
+          <div class="brand-sub">业务聚焦工作台</div>
+        </div>
+      </div>
+
+      <nav class="sidebar-nav" aria-label="主菜单">
+        <button type="button" class="nav-item active" data-tab="workbench">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
+          <span class="nav-label">工作台待办</span>
+          <span class="nav-count" id="nav-badge-workbench">0</span>
+        </button>
+        <button type="button" class="nav-item" data-tab="partners">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          <span class="nav-label">客商管理</span>
+          <span class="nav-count" id="nav-badge-partners">0</span>
+        </button>
+        <button type="button" class="nav-item" data-tab="orders">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+          <span class="nav-label">订单中心</span>
+          <span class="nav-count" id="nav-badge-orders">0</span>
+        </button>
+        <button type="button" class="nav-item" data-tab="warehouse">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
+          <span class="nav-label">仓储物流</span>
+          <span class="nav-count" id="nav-badge-warehouse">0</span>
+        </button>
+        <button type="button" class="nav-item" data-tab="finance">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="10"/><path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8"/><path d="M12 18V6"/></svg>
+          <span class="nav-label">财务核算</span>
+          <span class="nav-count" id="nav-badge-finance">0</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="user-card">
+          <div class="user-avatar">HA</div>
+          <div class="user-meta">
+            <strong>H-ACAN</strong>
+            <span>销售 / 运营全视角</span>
+          </div>
+        </div>
+        <button type="button" class="sidebar-link-btn" id="btn-sidebar-checklist">
+          <span>全链路验收清单</span>
+          <span class="mono" id="sidebar-progress-text">0/30</span>
+        </button>
+        <button type="button" class="sidebar-link-btn muted" id="btn-sidebar-reset">
+          <span>重置演示数据</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- 右侧主工作区 -->
+    <div class="workspace">
+      <!-- 顶部扁平页头 -->
+      <header class="topbar" id="topbar">
+        <div class="topbar-left">
+          <h1 class="page-title" id="topbar-title">工作台待办</h1>
+          <div class="topbar-tabs" id="topbar-tabs">
+            <!-- 动态注入子页签，如 客户管理 | 供应商管理 -->
+          </div>
+        </div>
+
+        <div class="topbar-right">
+          <div class="topbar-search hidden" id="topbar-search-wrap">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <input type="text" id="global-search-input" placeholder="搜索名称 / 单号 / 型号..." />
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-toggle-compare" title="切换现网痛点改造对比说明">
+            改造说明：<span id="compare-state-label">开</span>
+          </button>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-open-checklist">
+            验收 <span class="mono" id="topbar-progress-text">0/30</span>
+          </button>
+          <button type="button" class="btn btn-secondary btn-sm mobile-only-reset" id="btn-mobile-reset">重置</button>
+          <div id="topbar-primary-cta">
+            <!-- 唯一深蓝主按钮，如 + 新建 CPO / + 新建 VPO -->
+          </div>
+        </div>
+      </header>
+
+      <!-- 轻量单行改造对比提示条 -->
+      <div class="compare-strip" id="compare-strip"></div>
+
+      <!-- 严格单轴纵向主滚动区 -->
+      <main class="workspace-main" id="workspace-main">
+        <!-- 动态渲染页面主体 -->
+      </main>
+    </div>
+
+    <!-- 移动端底部固定 5 Tab 栏（>=960px 自动隐藏） -->
+    <nav class="mobile-tabbar" id="mobile-tabbar" aria-label="移动端导航">
+      <button type="button" class="m-tab active" data-tab="workbench">
+        <span class="m-tab-icon">
+          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
+          <span class="m-badge" id="m-badge-workbench">0</span>
+        </span>
+        <span>待办</span>
+      </button>
+      <button type="button" class="m-tab" data-tab="partners">
+        <span class="m-tab-icon">
+          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          <span class="m-badge" id="m-badge-partners">0</span>
+        </span>
+        <span>客商</span>
+      </button>
+      <button type="button" class="m-tab" data-tab="orders">
+        <span class="m-tab-icon">
+          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+          <span class="m-badge" id="m-badge-orders">0</span>
+        </span>
+        <span>订单</span>
+      </button>
+      <button type="button" class="m-tab" data-tab="warehouse">
+        <span class="m-tab-icon">
+          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
+          <span class="m-badge" id="m-badge-warehouse">0</span>
+        </span>
+        <span>仓储</span>
+      </button>
+      <button type="button" class="m-tab" data-tab="finance">
+        <span class="m-tab-icon">
+          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="10"/><path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8"/><path d="M12 18V6"/></svg>
+          <span class="m-badge" id="m-badge-finance">0</span>
+        </span>
+        <span>财务</span>
+      </button>
+    </nav>
+
+    <!-- 唯一单层右侧扁平抽屉（兼容详情 / 表单 / 验收清单，严禁抽屉套弹窗） -->
+    <div class="drawer-backdrop hidden" id="drawer-backdrop" aria-hidden="true">
+      <aside class="drawer-panel" id="drawer-panel" role="dialog" aria-modal="true">
+        <header class="drawer-header">
+          <div class="drawer-title-wrap">
+            <button type="button" class="drawer-back-btn hidden" id="drawer-back-btn">← 返回详情</button>
+            <div>
+              <h2 id="drawer-title">单据详情</h2>
+              <div class="drawer-subtitle mono" id="drawer-subtitle"></div>
+            </div>
+          </div>
+          <button type="button" class="drawer-close-btn" id="drawer-close-btn" aria-label="关闭抽屉">✕</button>
+        </header>
+        <div class="drawer-body" id="drawer-body"></div>
+        <footer class="drawer-footer hidden" id="drawer-footer"></footer>
+      </aside>
+    </div>
+
+    <!-- 轻量扁平 Toast -->
+    <div class="toast-container" id="toast-container"></div>
+  </div>
+
+  <script src="./data.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
